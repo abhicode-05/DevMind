@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useApp } from '../state'
 import { Brand } from './ui'
+import { demoActive, exitDemo, showcase, startDemo } from '../services/demo'
 export default function Shell() {
   const { theme, setTheme, user } = useApp()
   const [open, setOpen] = useState(false)
@@ -59,6 +60,7 @@ export default function Shell() {
             >
               {theme === 'dark' ? <Sun /> : <Moon />}
             </button>
+            {showcase && !demoActive ? <button className="login-link" onClick={startDemo}>Try demo <ArrowUpRight size={14}/></button> :
             <Link className="login-link" to={user ? '/settings' : '/login'}>
               {user?.avatarUrl && (
                 <img
@@ -69,7 +71,7 @@ export default function Shell() {
               )}
               {user?.username || user?.displayName || 'Log in'}
               <ArrowUpRight size={14} />
-            </Link>
+            </Link>}
             <button
               className="icon-btn mobile-menu"
               aria-expanded={open}
@@ -81,6 +83,10 @@ export default function Shell() {
           </div>
         </div>
       </header>
+      {demoActive && <div className="demo-bar">
+        <span>Demo mode · Sample code & mock AI · This tab only</span>
+        <button onClick={exitDemo}>Exit demo</button>
+      </div>}
       <main id="content">
         <Outlet />
       </main>

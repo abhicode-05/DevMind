@@ -14,6 +14,7 @@ import { useApp } from '../state'
 import { RepoCard, Empty, PageTitle } from '../components/ui'
 import { RepoList } from './Overview'
 import { api, repoPath } from '../services/api'
+import { demoActive } from '../services/demo'
 export function Dashboard() {
   const [query, setQuery] = useState('')
   const { user } = useApp()
@@ -78,11 +79,12 @@ export function FormPage() {
     [busy, setBusy] = useState(false)
   async function submit(e, offline = false) {
     e.preventDefault()
+    if (demoActive) offline = true
     setError('')
     setBusy(true)
     try {
       const repo = await add(offline ? null : value)
-      notify(offline ? 'Sample import queued' : 'GitHub import queued')
+      notify(demoActive ? 'Sample loaded in this tab' : offline ? 'Sample import queued' : 'GitHub import queued')
       navigate(repoPath(repo))
     } catch (err) {
       setError(err.message)
@@ -99,9 +101,8 @@ export function FormPage() {
           </div>
         </div>
         <h1>Import repository</h1>
-        <p>
-          Import text files from the default branch of a public GitHub repository.
-        </p>
+        {demoActive ? <p>Load a second copy of Number Lab to try the import flow. Demo indexing is simulated in your browser. Live GitHub imports require a connected account.</p> : <>
+        <p>Import text files from the default branch of a public GitHub repository.</p>
         <label>
           GitHub repository URL
           <input
@@ -113,15 +114,16 @@ export function FormPage() {
             onChange={(e) => setValue(e.target.value)}
           />
         </label>
+        </>}
         {error && (
           <p role="alert" className="error">
             {error}
           </p>
         )}
-        <button className="button primary" disabled={busy}>
+        {!demoActive && <button className="button primary" disabled={busy}>
           {busy ? 'Importing…' : 'Import repository'}
           <ArrowRight size={16} />
-        </button>
+        </button>}
         {providers.offline && !user.githubId && (
           <button className="button" type="button" disabled={busy} onClick={e=>submit(e,true)}>
             Import offline sample
@@ -203,14 +205,14 @@ export function Settings() {
           </button>
         </div>
       </section>
-      <section className="panel pad">
+      {!demoActive && <section className="panel pad">
         <h2>
           <MonitorCheck size={19} />
           Live service status
         </h2>
         <Health name="Backend" path="" />
         <Health name="AI engine" path="/ai" />
-      </section>
+      </section>}
     </div>
   )
 }

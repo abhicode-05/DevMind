@@ -228,8 +228,8 @@ export default function CommitHistory({ repo }) {
   const [branch, setBranch] = useState(''),
     [bp, setBp] = useState(1),
     [cp, setCp] = useState(1)
-  const [base, setBase] = useState(''),
-    [target, setTarget] = useState(''),
+  const [base, setBase] = useState(repo.demoBase || ''),
+    [target, setTarget] = useState(repo.demoBase ? repo.syncedCommit : ''),
     [pair, setPair] = useState(null)
   const [synced, setSynced] = useState(repo.syncedCommit || '')
   const branches = useGitPage(repo.key, 'branches', { page: bp })

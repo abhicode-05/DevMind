@@ -4,6 +4,7 @@ import { GitBranch } from 'lucide-react'
 import { useApp } from '../state'
 import { Loading } from './ui'
 import { api } from '../services/api'
+import { startDemo, showcase } from '../services/demo'
 
 export function PrivateRoutes() {
   const { user, restoring, authError, refresh } = useApp()
@@ -41,15 +42,16 @@ export function Login() {
     <div className="form-wrap">
       <section className="panel form-panel">
         <GitBranch className="accent" />
-        <h1>Log in to DevMind</h1>
-        <p>Sign in to open your repository workspace.</p>
+        <h1>{showcase ? 'Explore DevMind' : 'Log in to DevMind'}</h1>
+        <p>{showcase ? 'This preview uses sample files and mock AI. GitHub sign-in and live imports are offline.' : 'Sign in to open your repository workspace.'}</p>
         {providers.github ? (
           <a className="button primary mt-4" href="/api/auth/github">
             Continue with GitHub
           </a>
         ) : (
-          !authError && <p>GitHub sign-in has not been configured.</p>
+          !showcase && !authError && <p>GitHub sign-in has not been configured.</p>
         )}
+        <button className="button mt-4" onClick={startDemo}>Explore live demo</button>
         {providers.demo && (
           <button className="button mt-4" onClick={demo} disabled={busy}>
             Open development demo

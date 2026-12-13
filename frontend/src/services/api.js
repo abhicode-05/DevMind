@@ -1,3 +1,5 @@
+import { demoApi, demoActive, showcase } from './demo.js'
+
 async function request(path, options = {}) {
   const response = await fetch('/api' + path, {
     ...options,
@@ -49,7 +51,7 @@ const view = (row) => ({
 })
 export const repoPath = (repo) =>
   '/repos/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.id)
-export const api = {
+const liveApi = {
   latestJob: (key, signal) =>
     request('/repositories/' + key + '/jobs?limit=1', { signal }),
   startJob: (key, kind) => post('/repositories/' + key + '/jobs', { kind }),
@@ -79,6 +81,7 @@ export const api = {
   generateReport: (key, tool, options) =>
     post('/repositories/' + key + '/tools/' + tool, options),
   async me() {
+    if (showcase) return { user: null, providers: {} }
     const res = await fetch('/api/auth/me', {
       signal: AbortSignal.timeout(10000),
       credentials: 'same-origin',
@@ -137,3 +140,5 @@ export const api = {
     return (await request('/health' + endpoint, { signal })).status === 'ok'
   },
 }
+
+export const api = demoActive ? demoApi : liveApi

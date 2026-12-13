@@ -30,6 +30,13 @@ export function createApp(
       .map((s) => s.trim())
       .filter(Boolean),
   )
+  if (auth.secure) {
+    for (const origin of allowed) {
+      if (!origin.startsWith('https://') || origin.includes('*') || new URL(origin).origin !== origin)
+        throw Error('CORS_ORIGINS must contain exact HTTPS origins in production.')
+    }
+    allowed.add(auth.origin)
+  }
   app.use(requestLog)
   app.use(
     cors({

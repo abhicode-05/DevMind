@@ -1,4 +1,7 @@
+import { demoActive, demoTurn } from './demo.js'
+
 export async function streamTurn(repo, chat, body, signal, onEvent) {
+  if (demoActive) return demoTurn(repo, chat, body, signal, onEvent)
   const response = await fetch(
     '/api/repositories/' + repo + '/conversations/' + chat + '/stream',
     {
