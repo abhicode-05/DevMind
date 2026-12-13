@@ -1,5 +1,9 @@
 # DevMind
 
+[Explore the live demo](https://devmind-rho.vercel.app) · [Frontend deployment guide](docs/vercel.md)
+
+Try the sample workspace without signing in. The public demo uses bundled source, simulated imports and mock AI in your browser. Live GitHub imports and Gemini require a connected backend.
+
 Explore a public GitHub repository, ask questions with line-level citations and review changes in a browser workspace. Run the bundled example locally without a GitHub account or Gemini API key.
 
 [Quick start](#offline-quick-start) · [Screenshots](#screenshots) · [REST API](#database-and-rest-api) · [Deployment](#deployment-and-configuration) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)

@@ -227,9 +227,8 @@ export function Guide() {
         <BookOpen className="accent" />
         <h2>Explore a repository</h2>
         <p>
-          Choose a sample on the dashboard or import a GitHub URL. Repository
-          records, files, reports, and chat history are stored in PostgreSQL.
-          Seeded repositories include sample data and demo commit history.
+          {demoActive ? 'Your sample files, mock reports and conversations stay in this browser tab. Exit demo to clear them. You can try 30 mock questions, reports or summaries per demo session.' :
+            'Choose Explore live demo on the homepage to try Number Lab. Connected workspaces support GitHub imports and save repository data, reports and conversations in PostgreSQL.'}
         </p>
         <h3>Read the source</h3>
         <p>

@@ -51,6 +51,8 @@ for (const width of [1440,390]) {
     await expect(page.getByRole('heading',{name:'number-lab-copy',exact:true})).toBeVisible()
     await button('Exit demo').click()
     await expect(button('Explore live demo')).toBeVisible()
+    await page.goto('/dashboard')
+    await expect(page).toHaveURL(/\/login$/)
     if (process.env.SHOWCASE_ONLY) expect(requests).toEqual([])
     expect(errors).toEqual([])
   })

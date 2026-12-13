@@ -50,7 +50,15 @@ jobs:
       - name: Verify Chrome installation
         run: google-chrome --version
       - run: npm run test:regression
-      - run: npm run test:e2e
+      - name: Verify the database-backed demo
+        run: npm run test:e2e -- e2e/workflow.spec.mjs
+      - name: Verify the public Vercel build on desktop and mobile
+        env:
+          SHOWCASE_PREVIEW: '1'
+          SHOWCASE_ONLY: '1'
+        run: |
+          npm run build -w frontend -- --mode showcase
+          npm run test:e2e
       - name: Check production image targets
         run: |
           export GITHUB_CLIENT_ID=$(openssl rand -hex 12)
