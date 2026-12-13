@@ -1,0 +1,61 @@
+name: DevMind integration
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Build and test DevMind
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ENABLE_DEMO_LOGIN: 'true'
+      AI_PROVIDER: mock
+      CHAT_REQUESTS_PER_MINUTE: '100'
+      APP_ORIGIN: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Generate transient local credentials
+        run: |
+          for name in POSTGRES_PASSWORD AI_SERVICE_TOKEN; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - run: npm ci
+      - run: npm run db:generate -w backend
+      - run: npm run lint
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Test Express services
+        run: npm test
+      - name: Test React components
+        run: npm run test:ui
+      - name: Build Vite frontend
+        run: npm run build
+      - run: docker compose config --quiet
+      - run: docker compose up -d --build --wait --wait-timeout 240
+      - run: docker compose exec -T backend npm run db:seed -w backend
+      - run: docker compose exec -T ai-engine ruff check app tests --target-version py313 --no-cache
+      - name: Test FastAPI and Chroma retrieval
+        run: docker compose exec -T ai-engine python -m pytest -q -p no:cacheprovider
+      - name: Test database and repository isolation
+        run: docker compose exec -T backend npm run test:integration -w backend
+      - name: Test authenticated REST endpoints
+        run: npm run test:api
+      - name: Verify Chrome installation
+        run: google-chrome --version
+      - run: npm run test:regression
+      - run: npm run test:e2e
+      - name: Check production image targets
+        run: |
+          export GITHUB_CLIENT_ID=$(openssl rand -hex 12)
+          export GITHUB_CLIENT_SECRET=$(openssl rand -hex 32)
+          export GEMINI_API_KEY=$(openssl rand -hex 32)
+          export APP_ORIGIN=https://ci.invalid
+          docker compose -f compose.yaml -f compose.production.yaml config --quiet
+          docker compose -f compose.yaml -f compose.production.yaml build
+      - if: always()
+        run: docker compose down --volumes
