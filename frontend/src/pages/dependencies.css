@@ -1,0 +1,26 @@
+.dep-view { background:var(--surface); overflow:auto; }
+.dep-view header,.dep-view footer,.dep-filters { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; padding:.8rem 1rem; }
+.dep-view header { justify-content:space-between; }
+.dep-view header p,.dep-view footer,.dep-details small { color:var(--muted); }
+.dep-filters { border-block:1px solid var(--line); }
+.dep-filters label { display:flex; align-items:center; gap:.4rem; }
+.dep-view header button,.dep-view footer button,.dep-filters select,.dep-filters input[type=search] { background:var(--raised); border:1px solid var(--line); border-radius:6px; padding:.4rem .65rem; color:var(--ink); }
+.dep-stage { display:flex; min-width:0; }
+.dep-canvas { flex:1; min-width:0; height:clamp(400px,60vh,760px); background:var(--bg); }
+.dep-details { width:min(34%,380px); overflow:auto; padding:1rem; overflow-wrap:anywhere; max-height:60vh; border-left:1px solid var(--line); }
+.dep-details > * { margin-bottom:.8rem; }
+.dep-details pre { overflow:auto; background:var(--bg); padding:.7rem; font-size:.75rem; }
+.dep-details summary { cursor:pointer; }
+.dep-details a { color:var(--green); }
+.dep-view .dep-node { display:grid; align-content:center; background:var(--surface); color:var(--ink); border:1px solid var(--muted); border-radius:7px; overflow-wrap:anywhere; padding:.4rem; font:12px/1.2 var(--mono); }
+.dep-view .dep-node.external { border-style:dashed; color:var(--purple); }
+.dep-view .dep-node.circular { border-color:#d78868; color:#d78868; }
+.dep-view .dep-node.hub { border-style:double; border-width:4px; }
+.dep-view .dep-node.unresolved::after { content:''; position:absolute; top:3px; right:3px; width:7px; height:7px; background:#d4a93e; border-radius:50%; }
+.dep-view .dep-node.selected,.dep-view .dep-node:focus { outline:2px solid var(--green); }
+.dep-view .dep-directory { pointer-events:none; text-align:left; color:var(--muted); background:var(--raised); border:1px solid var(--line); font-family:var(--mono); }
+.dep-directory .react-flow__handle { visibility:hidden; }
+.dep-view .react-flow__minimap { background:var(--surface); }
+.dep-legend { margin-left:auto; font-size:.75rem; }
+.dep-view:fullscreen .dep-canvas,.dep-view:fullscreen .dep-details { height:74vh; max-height:74vh; }
+@media(max-width:720px) { .dep-stage { flex-direction:column; } .dep-details { width:100%; border-top:1px solid var(--line); } .dep-legend { margin-left:0; } .dep-canvas { flex:auto; } }

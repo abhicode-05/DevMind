@@ -1,0 +1,160 @@
+name: devmind
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: development
+    environment: &backend-env
+      BACKEND_PORT: 4000
+      EMBEDDED_WORKER: "false"
+      NODE_ENV: ${NODE_ENV:-development}
+      ENABLE_DEMO_LOGIN: ${ENABLE_DEMO_LOGIN:-false}
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:${FRONTEND_PORT:-3000}}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?Set AI_SERVICE_TOKEN in .env}
+      CHAT_CONTEXT_TOKENS: ${CHAT_CONTEXT_TOKENS:-2048}
+      CHAT_REQUESTS_PER_MINUTE: ${CHAT_REQUESTS_PER_MINUTE:-20}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      API_REQUESTS_PER_MINUTE: ${API_REQUESTS_PER_MINUTE:-300}
+      AUTH_REQUESTS_PER_MINUTE: ${AUTH_REQUESTS_PER_MINUTE:-120}
+      GRAPH_REQUESTS_PER_MINUTE: ${GRAPH_REQUESTS_PER_MINUTE:-12}
+      AI_REQUESTS_PER_DAY: ${AI_REQUESTS_PER_DAY:-500}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      AI_INPUT_TOKENS: ${AI_INPUT_TOKENS:-8192}
+      AI_OUTPUT_TOKENS: ${AI_OUTPUT_TOKENS:-512}
+      AI_TOOL_OUTPUT_TOKENS: ${AI_TOOL_OUTPUT_TOKENS:-3000}
+      AI_MIN_SCORE: ${AI_MIN_SCORE:-0.15}
+      AI_CHUNK_BYTES: ${AI_CHUNK_BYTES:-1000}
+      AI_REQUEST_TIMEOUT_MS: ${AI_REQUEST_TIMEOUT_MS:-90000}
+      AI_ENGINE_URL: http://ai-engine:8000
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-devmind}
+      PGUSER: ${POSTGRES_USER:-devmind}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-4000}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime
+    environment:
+      <<: *backend-env
+      GITHUB_CLIENT_SECRET: ""
+      GITHUB_CLIENT_ID: ""
+    command: ["node", "backend/src/worker.js"]
+    init: true
+    stop_grace_period: 330s
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4010/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  ai-engine:
+    build:
+      context: .
+      dockerfile: ai-engine/Dockerfile
+      target: development
+    environment:
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?Set AI_SERVICE_TOKEN in .env}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      AI_RETRIES: ${AI_RETRIES:-2}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
+      AI_INPUT_TOKENS: ${AI_INPUT_TOKENS:-8192}
+      AI_OUTPUT_TOKENS: ${AI_OUTPUT_TOKENS:-512}
+      AI_TOOL_OUTPUT_TOKENS: ${AI_TOOL_OUTPUT_TOKENS:-3000}
+      AI_MIN_SCORE: ${AI_MIN_SCORE:-0.15}
+      AI_CHUNK_BYTES: ${AI_CHUNK_BYTES:-1000}
+      CHROMA_URL: http://chroma:8000
+    ports:
+      - "127.0.0.1:${AI_PORT:-8000}:8000"
+    depends_on:
+      chroma:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-devmind}
+      POSTGRES_USER: ${POSTGRES_USER:-devmind}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  chroma:
+    image: chromadb/chroma:1.0.20
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8000; printf 'GET /api/v2/heartbeat HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; read -r line <&3; [[ $$line == *' 200 '* ]]"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+    volumes:
+      - chroma-data:/data
+
+volumes:
+  postgres-data:
+  redis-data:
+  chroma-data:

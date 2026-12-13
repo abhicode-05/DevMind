@@ -1,0 +1,158 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum JobStatus {
+  CANCELLED
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+  email        String?      @unique
+  githubId     String?      @unique
+  username     String?
+  avatarUrl    String?
+  profileUrl   String?
+  bio          String?
+  displayName  String
+  repositories Repository[]
+}
+
+model Repository {
+  id            String              @id @default(uuid()) @db.Uuid
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
+  userId        String              @db.Uuid
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  owner         String
+  name          String
+  description   String              @default("")
+  language      String              @default("")
+  sample        Boolean             @default(false)
+  syncedCommit  String?
+  revision      Int                 @default(0)
+  files         RepositoryFile[]
+  jobs          IndexingJob[]
+  conversations Conversation[]
+  reports       AnalysisReport[]
+  documents     GeneratedDocument[]
+  toolReports   ToolReport[]
+
+  @@unique([userId, owner, name])
+  @@index([userId, createdAt])
+}
+
+model RepositoryFile {
+  id           String     @id @default(uuid()) @db.Uuid
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+  repositoryId String     @db.Uuid
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  path         String
+  content      String     @db.Text
+
+  commitSha String?
+  language String?
+
+  @@unique([repositoryId, path])
+  @@index([repositoryId, createdAt, id])
+}
+
+model IndexingJob {
+  id           String     @id @default(uuid()) @db.Uuid
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+  repositoryId String     @db.Uuid
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  status       JobStatus  @default(QUEUED)
+  kind         String     @default("index")
+  progress     Int        @default(0)
+  attempts     Int        @default(0)
+  activeKey    String?    @unique
+  error        String?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+
+  @@index([repositoryId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Conversation {
+  id           String     @id @default(uuid()) @db.Uuid
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+  repositoryId String     @db.Uuid
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  title        String
+  messages     Message[]
+
+  @@index([repositoryId, createdAt])
+}
+
+model Message {
+  id             String       @id @default(uuid()) @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String       @db.Text
+  citations      Json?
+  sourcePath     String?
+  sequence       BigInt       @unique @default(autoincrement())
+
+  @@index([conversationId, sequence])
+}
+
+model AnalysisReport {
+  id           String     @id @default(uuid()) @db.Uuid
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+  repositoryId String     @db.Uuid
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  title        String
+  summary      String     @db.Text
+
+  @@index([repositoryId, createdAt])
+}
+
+model GeneratedDocument {
+  id           String     @id @default(uuid()) @db.Uuid
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+  repositoryId String     @db.Uuid
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  title        String
+  content      String     @db.Text
+
+  @@index([repositoryId, createdAt])
+}
+
+model ToolReport {
+  id           String     @id @default(uuid()) @db.Uuid
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  repositoryId String     @db.Uuid
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  tool         String
+  title        String
+  payload      Json
+
+  @@index([repositoryId, tool, createdAt])
+  @@index([repositoryId, tool, createdAt, id])
+}

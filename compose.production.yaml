@@ -1,0 +1,35 @@
+services:
+  backend:
+    build:
+      target: runtime
+    ports: !reset []
+    environment:
+      NODE_ENV: production
+      ENABLE_DEMO_LOGIN: "false"
+      APP_ORIGIN: ${APP_ORIGIN:?Set the public HTTPS origin}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?Set the GitHub client ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?Set the GitHub secret}
+      AI_PROVIDER: gemini
+    restart: unless-stopped
+  worker:
+    environment:
+      NODE_ENV: production
+      ENABLE_DEMO_LOGIN: "false"
+      AI_PROVIDER: gemini
+    restart: unless-stopped
+  ai-engine:
+    build:
+      target: runtime
+    ports: !reset []
+    environment:
+      AI_PROVIDER: gemini
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set the Gemini key}
+    restart: unless-stopped
+  frontend:
+    restart: unless-stopped
+  redis:
+    restart: unless-stopped
+  postgres:
+    restart: unless-stopped
+  chroma:
+    restart: unless-stopped

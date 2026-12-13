@@ -1,0 +1,29 @@
+{
+  "name": "@devmind/backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch --env-file-if-exists=../.env src/server.js",
+    "test": "node --test test/*.test.js",
+    "db:migrate": "node --env-file-if-exists=../.env scripts/prisma.js migrate deploy",
+    "db:seed": "node --env-file-if-exists=../.env prisma/seed.js",
+    "db:generate": "prisma generate",
+    "test:integration": "node --env-file-if-exists=../.env --test integration/*.test.js"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.17",
+    "@babel/traverse": "^7.29.17",
+    "@lezer/python": "^1.1.21",
+    "@prisma/client": "6.19",
+    "bullmq": "^5.81.6",
+    "cors": "^2.8.6",
+    "express": "^5.1.0",
+    "helmet": "^8.3.1",
+    "postcss": "^8.5.34",
+    "postcss-value-parser": "^4.2.0",
+    "prisma": "6.19",
+    "redis": "^4.7.1",
+    "zod": "^4.6.7"
+  }
+}

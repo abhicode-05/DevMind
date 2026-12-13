@@ -1,0 +1,20 @@
+.tool-nav, .tool-actions, .tool-range { display: flex; flex-wrap: wrap; gap: .65rem; }
+.tool-nav { margin: 1rem 0 1.5rem; }
+.tool-nav a, .tool-actions button { padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .4rem; }
+.tool-nav a.active { color: var(--green); background: var(--node); }
+.tool-layout { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr); align-items: start; gap: 1rem; }
+.tool-layout label, .tool-controls { display: grid; gap: .35rem; }
+.tool-controls, .tool-result { min-width: 0; }
+.tool-controls { gap: .9rem; }
+.tool-layout :is(input,select) { width: 100%; min-width: 0; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: .3rem; padding: .5rem; }
+.tool-range label { flex: 1; }
+.tool-actions { margin: 1rem 0; }
+.tool-actions button { display: inline-flex; align-items: center; gap: .4rem; }
+.tool-layout pre { background: var(--bg); padding: .8rem; overflow: auto; max-height: 24rem; }
+.report-body { overflow-wrap: anywhere; border-top: 1px solid var(--line); margin-top: 1rem; }
+.report-body :is(h1,h2,h3,p,ul,ol,pre) { margin: .8rem 0; }
+.report-body h1 { font-size: 1.45rem; }
+.report-body h2 { font-size: 1.15rem; }
+.report-body h3 { color: var(--green); font-weight: 600; }
+.report-body ul, .report-body ol { padding-inline-start: 1.5rem; list-style: revert; }
+@media (max-width: 780px) { .tool-layout { grid-template-columns: 1fr; } }
