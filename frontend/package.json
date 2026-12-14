@@ -9,7 +9,8 @@
     "test:graph:browser": "node --test tests/dependency-browser.test.mjs",
     "test:tools": "node --test tests/developer-tools.test.mjs",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "build:vercel": "node scripts/build-vercel.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",

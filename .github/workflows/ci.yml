@@ -57,7 +57,7 @@ jobs:
           SHOWCASE_PREVIEW: '1'
           SHOWCASE_ONLY: '1'
         run: |
-          npm run build -w frontend -- --mode showcase
+          npm run build:vercel -w frontend
           npm run test:e2e
       - name: Check production image targets
         run: |

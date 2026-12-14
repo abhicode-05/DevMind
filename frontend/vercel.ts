@@ -10,7 +10,7 @@ if (origin) {
 
 export const config = {
   framework: 'vite',
-  buildCommand: origin ? 'npm run build' : 'npm run build -- --mode showcase',
+  buildCommand: 'npm run build:vercel',
   outputDirectory: 'dist',
   rewrites: [
     ...(origin ? [{ source: '/api/:path*', destination: origin + '/api/:path*' }] : []),
