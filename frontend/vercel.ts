@@ -12,6 +12,7 @@ export const config = {
   framework: 'vite',
   buildCommand: 'npm run build:vercel',
   outputDirectory: 'dist',
+  redirects: [{ source: '/favicon.ico', destination: '/favicon.svg', permanent: true }],
   rewrites: [
     ...(origin ? [{ source: '/api/:path*', destination: origin + '/api/:path*' }] : []),
     { source: '/((?!api(?:/|$)|assets/).*)', destination: '/index.html' },
@@ -19,6 +20,7 @@ export const config = {
   headers: [
     { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'private, no-store' }] },
     { source: '/(.*)', headers: [
+      { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'" },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'X-Frame-Options', value: 'DENY' },
       { key: 'Referrer-Policy', value: 'no-referrer' },

@@ -23,4 +23,4 @@ $env:SHOWCASE_ONLY='1'
 npm run test:e2e -- e2e/showcase.spec.mjs
 ```
 
-For a local showcase rehearsal, run `npm run build -w frontend -- --mode showcase` and set `SHOWCASE_PREVIEW=1` before running the test. The preview uses its own port. The connected integration test requires the seeded development Compose stack.
+For a local showcase rehearsal, leave `DEVMIND_BACKEND_ORIGIN` unset, run `npm run build:vercel -w frontend` and set `SHOWCASE_PREVIEW=1` before running the test. The preview uses its own port. Unset `SHOWCASE_PREVIEW` and `SHOWCASE_ONLY` before testing the seeded development Compose stack.

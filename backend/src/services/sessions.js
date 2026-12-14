@@ -1,4 +1,5 @@
 import { createClient } from 'redis'
+import { deadline, redisOptions } from '../config/connections.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { HttpError } from '../middleware/http.js'
 
@@ -6,14 +7,16 @@ export const randomToken = () => randomBytes(32).toString('base64url')
 export const digest = (value) =>
   createHash('sha256').update(value).digest('base64url')
 export const lifetime = { session: 8 * 3600, state: 600 }
-let client, connecting
+let client, connecting, commands
+const unavailable = () => { throw new HttpError(503, 'Session storage is temporarily unavailable.') }
 export async function store() {
   if (!client) {
-    client = createClient({
-      url: process.env.REDIS_URL || 'redis://localhost:6379',
-      disableOfflineQueue: true,
-      socket: { connectTimeout: 3000, reconnectStrategy: false },
-    })
+    client = createClient(redisOptions().cache)
+    commands = Object.fromEntries(
+      ['get', 'set', 'del', 'getDel', 'exists', 'ping', 'eval', 'info'].map(name => [
+        name, (...args) => deadline(client[name](...args), 5000).catch(unavailable),
+      ]),
+    )
     client.on('error', () =>
       console.error(JSON.stringify({ event: 'redis_connection_error' })),
     )
@@ -24,9 +27,10 @@ export async function store() {
     }).finally(() => {
       connecting = undefined
     })
-    await connecting
-  } else if (connecting) await connecting
-  return client
+  }
+  if (connecting) await deadline(connecting, 6000).catch(unavailable)
+  if (!client.isReady) unavailable()
+  return commands
 }
 const key = (type, token) => 'devmind:auth:' + type + ':' + digest(token)
 export async function issueSession(userId) {

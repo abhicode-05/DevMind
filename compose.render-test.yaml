@@ -1,0 +1,35 @@
+# Local rehearsal only. Use with compose.yaml and a disposable demo project.
+services:
+  ai-engine:
+    build:
+      target: production
+    environment:
+      PORT: "10001"
+      AI_PROVIDER: mock
+    networks:
+      default:
+        aliases: [devmind-ai-test]
+    ports: !reset []
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10001/health/ready', timeout=3)"]
+  backend:
+    build:
+      target: production
+    command: ["node", "backend/src/server.js"]
+    environment:
+      PORT: "4000"
+      BACKEND_PORT: "3999"
+      AI_ENGINE_URL: !reset null
+      AI_ENGINE_HOSTPORT: devmind-ai-test:10001
+      AI_PROVIDER: mock
+      RENDER: "true"
+    stop_grace_period: 210s
+  worker:
+    build:
+      target: production
+    environment:
+      JOB_TIMEOUT_MS: "260000"
+      AI_ENGINE_URL: !reset null
+      AI_ENGINE_HOSTPORT: devmind-ai-test:10001
+      AI_PROVIDER: mock
+    stop_grace_period: 300s

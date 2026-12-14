@@ -1,7 +1,8 @@
 import { PrismaClient } from '@prisma/client'
+import { managed, postgresUrl } from './connections.js'
 
 export function databaseUrl(env = process.env) {
-  if (env.DATABASE_URL) return env.DATABASE_URL
+  if (managed(env) || env.DATABASE_URL) return postgresUrl(env)
   const password = env.PGPASSWORD || env.POSTGRES_PASSWORD
   if (!password)
     throw Error('Configure DATABASE_URL or PostgreSQL connection settings.')
@@ -18,6 +19,17 @@ export function databaseUrl(env = process.env) {
 }
 
 let client
+export async function connectDatabase(db) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await db.$connect()
+      return
+    } catch {
+      if (attempt === 3) throw Error('PostgreSQL connection failed after four attempts')
+      await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt))
+    }
+  }
+}
 export function database() {
   if (!client) {
     const url = new URL(databaseUrl())

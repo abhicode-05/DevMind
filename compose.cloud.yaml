@@ -1,0 +1,102 @@
+name: devmind-cloud
+x-node: &node
+  context: .
+  dockerfile: backend/Dockerfile
+  target: runtime
+x-ai: &ai
+  DEPLOYMENT: managed
+  AI_PROVIDER: gemini
+  AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?Set AI_SERVICE_TOKEN}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+  GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+  AI_INPUT_TOKENS: ${AI_INPUT_TOKENS:-8192}
+  AI_OUTPUT_TOKENS: ${AI_OUTPUT_TOKENS:-512}
+  AI_TOOL_OUTPUT_TOKENS: ${AI_TOOL_OUTPUT_TOKENS:-3000}
+  AI_MIN_SCORE: ${AI_MIN_SCORE:-0.15}
+  AI_CHUNK_BYTES: ${AI_CHUNK_BYTES:-1000}
+x-runtime: &runtime
+  <<: *ai
+  NODE_ENV: production
+  ENABLE_DEMO_LOGIN: "false"
+  EMBEDDED_WORKER: "false"
+  DATABASE_URL: ${DATABASE_URL:?Set pooled Neon URL}
+  REDIS_URL: ${REDIS_URL:?Set native Upstash URL}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+  AI_ENGINE_URL: http://ai-engine:8000
+  AI_REQUEST_TIMEOUT_MS: ${AI_REQUEST_TIMEOUT_MS:-90000}
+x-health: &health
+  interval: 30s
+  timeout: 8s
+  retries: 4
+  start_period: 20s
+services:
+  migrate:
+    build: *node
+    environment:
+      DEPLOYMENT: managed
+      DATABASE_URL: ${DATABASE_URL:?Set pooled Neon URL}
+      DIRECT_URL: ${DIRECT_URL:?Set direct Neon URL}
+    command: ["npm", "run", "db:migrate", "-w", "backend"]
+    restart: "no"
+  backend:
+    build: *node
+    command: ["node", "backend/src/server.js"]
+    environment:
+      <<: *runtime
+      APP_ORIGIN: ${APP_ORIGIN:?Set HTTPS origin}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?Set GitHub OAuth ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?Set GitHub OAuth secret}
+      CHAT_CONTEXT_TOKENS: ${CHAT_CONTEXT_TOKENS:-2048}
+      CHAT_REQUESTS_PER_MINUTE: ${CHAT_REQUESTS_PER_MINUTE:-20}
+      API_REQUESTS_PER_MINUTE: ${API_REQUESTS_PER_MINUTE:-300}
+      AUTH_REQUESTS_PER_MINUTE: ${AUTH_REQUESTS_PER_MINUTE:-120}
+      GRAPH_REQUESTS_PER_MINUTE: ${GRAPH_REQUESTS_PER_MINUTE:-12}
+      AI_REQUESTS_PER_DAY: ${AI_REQUESTS_PER_DAY:-500}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      ai-engine: {condition: service_healthy}
+    restart: unless-stopped
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  worker:
+    build: *node
+    command: ["node", "backend/src/worker.js"]
+    environment: *runtime
+    depends_on:
+      backend: {condition: service_healthy}
+    init: true
+    stop_grace_period: 330s
+    restart: unless-stopped
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4010/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  ai-engine:
+    build:
+      context: .
+      dockerfile: ai-engine/Dockerfile
+      target: runtime
+    environment:
+      <<: *ai
+      AI_RETRIES: ${AI_RETRIES:-2}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set Gemini key}
+      CHROMA_TENANT: ${CHROMA_TENANT:?Set Chroma tenant}
+      CHROMA_DATABASE: ${CHROMA_DATABASE:?Set Chroma database}
+      CHROMA_API_KEY: ${CHROMA_API_KEY:?Set Chroma key}
+      CHROMA_REGION: ${CHROMA_REGION:-aws-us-east-1}
+    restart: unless-stopped
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import os, urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/health/ready', headers={'Authorization':'Bearer '+os.environ['AI_SERVICE_TOKEN']}),timeout=5)"]
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    depends_on:
+      backend: {condition: service_healthy}
+    ports: ["127.0.0.1:${FRONTEND_PORT:-3000}:8080"]
+    restart: unless-stopped
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]

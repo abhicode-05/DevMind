@@ -30,6 +30,11 @@ export function Provider({ children }) {
           })
       }
     }
+    const restored = event => {
+      // A cached document retains its original API adapter across sign-out.
+      if (event.persisted) window.location.reload()
+      else check()
+    }
     const expired = () => {
       generation++
       setSession((s) => ({ ...s, user: null }))
@@ -37,12 +42,12 @@ export function Provider({ children }) {
     }
     check()
     window.addEventListener('focus', check)
-    window.addEventListener('pageshow', check)
+    window.addEventListener('pageshow', restored)
     window.addEventListener('devmind:unauthorized', expired)
     return () => {
       active = false
       window.removeEventListener('focus', check)
-      window.removeEventListener('pageshow', check)
+      window.removeEventListener('pageshow', restored)
       window.removeEventListener('devmind:unauthorized', expired)
     }
   }, [version])
@@ -58,16 +63,17 @@ export function Provider({ children }) {
 }
 function WorkspaceProvider({ children, session, refresh }) {
   const { user } = session
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem('devmind.theme') || 'dark',
-  )
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('devmind.theme') === 'light' ? 'light' : 'dark' }
+    catch { return 'dark' }
+  })
   const [repos, setRepos] = useState(null),
     [error, setError] = useState(''),
     [attempt, setAttempt] = useState(0)
   const [toast, notify] = useState('')
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    localStorage.setItem('devmind.theme', theme)
+    try { localStorage.setItem('devmind.theme', theme) } catch { /* Use the in-memory theme. */ }
   }, [theme])
   useEffect(() => {
     if (!user) return

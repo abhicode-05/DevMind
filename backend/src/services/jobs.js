@@ -1,4 +1,5 @@
 import { Queue, Worker, UnrecoverableError } from 'bullmq'
+import { redisOptions } from '../config/connections.js'
 import { HttpError } from '../middleware/http.js'
 import { GitHubHistory } from './githubHistory.js'
 import { withIndex } from './rag.js'
@@ -9,7 +10,7 @@ import { isOfflineSample, sampleSnapshot } from './sample.js'
 const queueName = 'devmind-index'
 const pending = { in: ['QUEUED', 'RUNNING'] }
 const log = (event) => console.warn(JSON.stringify({ event }))
-let queue, worker, timer
+let queue, worker, timer, draining = false
 
 export async function queueJob(db, repo, kind) {
   const activeKey = repo.id
@@ -99,7 +100,7 @@ export async function runJob(db, job, send) {
   })
   if (!start.count) return
   const controller = new AbortController()
-  const deadline = setTimeout(() => controller.abort(), 300000)
+  const deadline = setTimeout(() => controller.abort(), Number(process.env.JOB_TIMEOUT_MS || 300000))
   const check = setInterval(async () => {
     try {
       if (!(await db.indexingJob.count({ where: active }))) controller.abort()
@@ -198,13 +199,13 @@ export async function runJob(db, job, send) {
 
 // SQL is the durable outbox. Redis holds only UUIDs, never source or provider keys.
 export function startJobs(db, send) {
-  const connection = {
-    url: process.env.REDIS_URL || 'redis://localhost:6379',
-    maxRetriesPerRequest: null,
-  }
-  queue = new Queue(queueName, { connection })
+  draining = false
+  const connection = redisOptions().queue
+  const retry = connection.retryStrategy
+  connection.retryStrategy = attempt => draining ? null : retry(attempt)
+  queue = new Queue(queueName, { connection: { ...connection, maxRetriesPerRequest: 1, commandTimeout: 10000 } })
   worker = new Worker(queueName, (job) => runJob(db, job, send), {
-    connection,
+    connection: { ...connection, maxRetriesPerRequest: null },
     concurrency: 2,
     settings: {
       backoffStrategy: (attempt, type, error, job) =>
@@ -264,8 +265,10 @@ export function startJobs(db, send) {
   void dispatch()
   return worker
 }
-export async function closeJobs() {
+export async function closeJobs(idle = false) {
   clearInterval(timer)
+  draining = idle
   await worker?.close()
+  draining = true
   await queue?.close()
 }

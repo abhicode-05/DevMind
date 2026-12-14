@@ -1,9 +1,11 @@
 import json
 import os
+from functools import partial
 from threading import RLock
 
 from fastapi import HTTPException
 
+from .cloud import Chroma
 from .providers import SYSTEM, Gemini, Mock, request, setting
 from .source import Query, Snapshot, chunks, digest
 
@@ -18,18 +20,21 @@ class Index:
         scope = digest(owner + ":" + repo)
         self.name = "devmind-" + scope[:48]
         self.lock = LOCKS[int(scope[:4], 16) % len(LOCKS)]
-        self.root = os.getenv("CHROMA_URL", "http://localhost:8001").rstrip("/") + "/api/v2/tenants/default_tenant/databases/default_database/collections"
+        config = Chroma()
+        self.root = config.root
+        self.cloud = config.cloud
+        self.request = partial(request, headers=config.headers)
         mode = os.getenv("AI_PROVIDER", "mock")
         if mode not in ("mock", "gemini"):
             raise HTTPException(503, "Unknown AI provider")
         self.provider = Mock() if mode == "mock" else Gemini()
 
     def collection(self) -> dict | None:
-        return request("GET", self.root+"/"+self.name, missing=True)
+        return self.request("GET", self.root+"/"+self.name, missing=True)
 
     def delete(self) -> None:
         with self.lock:
-            request("DELETE", self.root+"/"+self.name, missing=True)
+            self.request("DELETE", self.root+"/"+self.name, missing=True)
 
     def sync(self, snapshot: Snapshot) -> dict:
         signature = self.provider.signature
@@ -46,17 +51,21 @@ class Index:
                 collection = None
             pending = {"provider": signature, "snapshot": "indexing"}
             if not collection:
-                collection = request("POST", self.root, json={"name": self.name,
+                collection = self.request("POST", self.root, json={"name": self.name,
                     "get_or_create": True, "metadata": pending,
-                    "configuration": {"hnsw": {"space": "cosine"}}})
+                    "configuration": {"spann" if self.cloud else "hnsw": {"space": "cosine"}}})
             address = self.root + "/" + collection["id"]
-            request("PUT", address, json={"new_metadata": pending})
+            self.request("PUT", address, json={"new_metadata": pending})
             prior = set()
+            limit = 300 if self.cloud else 1000
             while True:
-                page = request("POST", address+"/get", json={"include": [], "limit": 1000, "offset": len(prior)})
+                page = self.request("POST", address+"/get", json={"include": [], "limit": limit, "offset": len(prior)})
+                before = len(prior)
                 prior.update(page["ids"])
-                if len(page["ids"]) < 1000:
+                if len(page["ids"]) < limit:
                     break
+                if len(prior) == before:
+                    raise HTTPException(503, "Vector pagination stalled")
             wanted, batch, embedded = set(), [], 0
 
             def flush() -> None:
@@ -64,7 +73,7 @@ class Index:
                 vectors = self.provider.embed(texts)
                 if len(texts) != len(vectors):
                     raise HTTPException(502, "Invalid embedding response")
-                request("POST", address+"/upsert", json={"ids": [c["id"] for c in batch],
+                self.request("POST", address+"/upsert", json={"ids": [c["id"] for c in batch],
                     "documents": texts, "metadatas": [c["metadata"] for c in batch], "embeddings": vectors})
                 batch.clear()
 
@@ -81,9 +90,10 @@ class Index:
             if batch:
                 flush()
             stale = sorted(prior - wanted)
-            for i in range(0, len(stale), 500):
-                request("POST", address+"/delete", json={"ids": stale[i:i+500]})
-            request("PUT", address, json={"new_metadata": {"provider": signature, "snapshot": revision}})
+            batch_size = 300 if self.cloud else 500
+            for i in range(0, len(stale), batch_size):
+                self.request("POST", address+"/delete", json={"ids": stale[i:i+batch_size]})
+            self.request("PUT", address, json={"new_metadata": {"provider": signature, "snapshot": revision}})
             return {"embedded": embedded, "removed": len(stale), "snapshot": revision}
 
     def retrieve(self, query: Query) -> list[dict]:
@@ -97,7 +107,7 @@ class Index:
             filters = [{"user_id": self.owner}, {"repository_id": self.repo}]
             if query.path:
                 filters.append({"path": query.path})
-            result = request("POST", self.root+"/"+collection["id"]+"/query", json={
+            result = self.request("POST", self.root+"/"+collection["id"]+"/query", json={
                 "query_embeddings": self.provider.embed([query.question], query=True),
                 "where": {"$and": filters}, "n_results": query.limit,
                 "include": ["documents", "metadatas", "distances"]})

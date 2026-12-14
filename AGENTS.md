@@ -21,6 +21,10 @@
 
 ## Development and checks
 
+Render builds the last stage of each Dockerfile. Keep it production-only and preserve the explicit development targets for Compose. The Render API is the only service with a migration hook. Private service discovery uses `AI_ENGINE_HOSTPORT` instead of `AI_ENGINE_URL`. Never pass both or send AI credentials on a redirect. Keep the [Render rehearsal](docs/render.md) local and separate from actual provisioning.
+
+Use `compose.yaml` with `.env.development.example` for local development. The standalone `compose.cloud.yaml` uses managed data services. See [the deployment guide](docs/cloud.md). Keep direct Neon credentials confined to the migration service, use the native Redis TLS endpoint for both clients, and keep Chroma and Gemini keys in FastAPI. Run live probes only against authorized test resources. They write temporary data and can incur usage charges. Never run development seeding, integration tests or browser tests against production.
+
 Run commands from the repository root. Follow README.md for first-time environment setup, platform-specific Python commands and the direct data-service probes.
 
 | Command | Purpose |
@@ -32,6 +36,8 @@ Run commands from the repository root. Follow README.md for first-time environme
 | `docker compose exec -T ai-engine python -m pytest -q -p no:cacheprovider` | Python contract tests and integration with Chroma |
 | `npm run test:regression` | Existing frontend checks in sequence |
 | `npm run test:e2e` | Playwright full offline workflow. Set CAPTURE_DOCS=1 to regenerate README screenshots |
+| `npm run build:vercel -w frontend` | Build the browser demo when DEVMIND_BACKEND_ORIGIN is unset. Use SHOWCASE_PREVIEW=1 and SHOWCASE_ONLY=1 with the Playwright command to test it separately. |
+| `npm run test:e2e -- e2e/github-public.spec.mjs` | Optional real GitHub import on a local, disposable mock stack with TEST_PUBLIC_GITHUB=1. Requires network access. |
 | `npm run dev:frontend` / `npm run dev:backend` | Start the corresponding development server |
 | `ai-engine/.venv/Scripts/python.exe -m uvicorn app.main:app --app-dir ai-engine --reload` | Start FastAPI locally on Windows |
 | `docker compose exec backend npm run test:integration -w backend` | Verify database-backed CRUD, foreign keys, scoping and cascades |

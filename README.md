@@ -1,12 +1,18 @@
 # DevMind
 
-[Explore the live demo](https://devmind-rho.vercel.app) · [Frontend deployment guide](docs/vercel.md)
+[Live demo](https://devmind-rho.vercel.app) · [API reference](#database-and-rest-api) · [Test results](#test-results) · [Known limitations](#known-limitations) · [Deployment](#deployment-and-configuration)
 
-Try the sample workspace without signing in. The public demo uses bundled source, simulated imports and mock AI in your browser. Live GitHub imports and Gemini require a connected backend.
+DevMind helps developers trace a codebase from an import to the functions it calls. Ask questions with line-level citations, inspect changes in Monaco and export developer reports.
 
-Explore a public GitHub repository, ask questions with line-level citations and review changes in a browser workspace. Run the bundled example locally without a GitHub account or Gemini API key.
+**Try it in two minutes.** Open the [public workspace](https://devmind-rho.vercel.app), select **Explore live demo**, ask where `add` is defined and open its citation. Follow the dependency from `index.py` to `math_ops.py`, then compare the two revisions to see why the arithmetic changed.
 
-[Quick start](#offline-quick-start) · [Screenshots](#screenshots) · [REST API](#database-and-rest-api) · [Deployment](#deployment-and-configuration) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+| Environment | Data and authentication | AI and indexing |
+| --- | --- | --- |
+| Public Vercel demo | Bundled Number Lab example in one browser tab, no login | Simulated imports and mock responses. No provider requests |
+| Local Docker Compose | PostgreSQL, Redis sessions and a development account | BullMQ and persistent Chroma with deterministic mock embeddings by default |
+| Connected deployment | Requires a separately hosted API and configured GitHub OAuth | Requires a worker, vector storage and server-side model credentials |
+
+[Local setup](#offline-quick-start) · [Screenshots](#screenshots) · [Architecture](#architecture-and-features) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
 ## Technology stack
 
@@ -24,9 +30,7 @@ Explore a public GitHub repository, ask questions with line-level citations and 
 - Generate documentation, explanations, complexity estimates, bug reports and unit tests. Review and export the results as Markdown.
 - Explore directed dependencies and compare commits side by side with patch-based summaries.
 
-DevMind provides a browser workspace for exploring GitHub codebases. PostgreSQL stores repository metadata, source files, chat history, analysis reports and generated documentation. Importing a public GitHub URL queues a default-branch snapshot. Files can also be added through the REST API. Development seeds supply example projects.
-
-GitHub sign-in creates a per-user workspace. Seeded projects and pre-authentication records belong to the shared development demo account. Chat retrieves repository evidence and saves the question, answer and source references together.
+These features describe the full application. The public demo illustrates the workflow with sample data. The local development login shares a seeded workspace, while the OAuth implementation scopes records to each signed-in user.
 
 ## Offline quick start
 
@@ -53,8 +57,10 @@ The sample works offline after installation. Its revision history is simulated. 
 
 ```mermaid
 flowchart LR
-  Browser --> Web[React and Nginx]
-  Web --> API[Express]
+  Browser --> Demo[Vercel demo]
+  Demo --> Tab[Bundled data and session storage]
+  Browser --> Web[Connected React client]
+  Web -->|Same-origin /api| API[Express]
   API --> SQL[(PostgreSQL)]
   API --> Redis[(Redis)]
   Worker[BullMQ worker] --> SQL
@@ -64,12 +70,20 @@ flowchart LR
   API --> AI[FastAPI and LangChain]
   Worker --> AI
   AI --> Chroma[(ChromaDB)]
-  AI --> Gemini
+  AI --> Provider{Provider}
+  Provider --> Mock[Offline mock]
+  Provider --> Gemini
 ```
 
 The API authorizes each repository operation. PostgreSQL persists source, jobs, reports and conversations. The dispatcher delivers pending jobs to Redis. The dedicated worker reads the default branch, checks file limits and synchronizes embeddings. The AI engine uses repository and owner filters to retrieve evidence. Monaco supports read-only browsing and diffs. React Flow and Dagre render static dependencies.
 
 ## Screenshots
+
+The desktop and mobile landing pages below were captured from Vercel. The workspace screenshots show the local Number Lab workflow with mock AI.
+
+| Desktop | Mobile |
+| --- | --- |
+| ![DevMind public landing page](docs/screenshots/landing.png) | <img alt="Mobile demo navigation" src="docs/screenshots/mobile.png" width="220"> |
 
 ![Offline chat with cited source](docs/screenshots/chat.png)
 ![Generated tests for the sample](docs/screenshots/tests.png)
@@ -126,6 +140,26 @@ Open [DevMind](http://localhost:3000). These URLs use the default host ports. Us
 
 ## Database and REST API
 
+These endpoints require the connected Express service. The public Vercel demo does not serve an API. Locally use `http://localhost:3000/api` through Nginx. Send the session cookie, JSON request bodies and the `X-DevMind-Request: 1` header on writes. See [authentication](#configure-github-sign-in), [chat streaming](#streaming-repository-chat) and [developer tools](#repository-developer-tools).
+
+For a disposable, seeded development stack, this example logs in and lists repositories without printing cookie values.
+
+```sh
+curl -fsS -c .devmind-cookies.local -H 'X-DevMind-Request: 1' -X POST http://localhost:3000/api/auth/demo
+curl -fsS -b .devmind-cookies.local http://localhost:3000/api/repositories
+curl -fsS -b .devmind-cookies.local -H 'X-DevMind-Request: 1' -X POST http://localhost:3000/api/auth/logout
+```
+
+| Method | Route under `/api` | Result |
+| --- | --- | --- |
+| GET | `/health`, `/health/ai`, `/health/ready` | Liveness, AI reachability and dependency readiness |
+| POST | `/import` | HTTP 202 with the new repository. Poll its jobs before reading files |
+| POST | `/repositories/:repositoryId/index`, `/retrieve`, `/answer` | Synchronize, search or answer within the owned repository |
+| GET or POST | `/repositories/:repositoryId/tools/:tool` | List or generate documentation, bugs, complexity, tests or explanation reports |
+| GET | `/repositories/:repositoryId/dependencies` | File nodes, references and unresolved imports |
+| GET | `/repositories/:repositoryId/git/branches`, `/git/commits`, `/git/compare` | History and comparisons under the same repository prefix |
+| POST | `/repositories/:repositoryId/git/summary`, `/git/reindex` | Summarize or synchronize a full base and target SHA pair |
+
 The backend applies committed migrations with Prisma before listening. To populate the local workspace with three sample projects and run the database tests:
 
 ```shell
@@ -162,7 +196,7 @@ Compose starts with `AI_PROVIDER=mock`. This deterministic lexical embedding and
 
 Signed-in clients can POST to `/api/repositories/:repositoryId/index` with an empty object, or to `/retrieve` and `/answer` beneath the same repository with `{"question":"Where is the entry point?","limit":5}`. An optional `path` restricts evidence to one file. The existing conversation turn endpoint saves its cited response. Retrieval and answer cache misses synchronize the current SQL snapshot before querying the AI engine. Repository deletion removes the vector collection before committing the SQL deletion.
 
-FastAPI implements POST `/v1/repositories/{repository_id}/index` (a complete `files` array), POST `/retrieve`, POST `/answer`, DELETE `/index` under that repository, and public GET `/health`. Internal calls require the backend bearer credential and the authenticated owner's UUID in `X-DevMind-User`. Express verifies ownership before supplying either identifier. Keep the service credential private. The Chroma collection is keyed by both UUIDs; retrieval also filters record metadata.
+FastAPI implements POST `/v1/repositories/{repository_id}/index` (a complete `files` array), POST `/retrieve`, POST `/answer` and DELETE `/index` under that repository. Repository calls require the backend bearer credential and authenticated owner's UUID in `X-DevMind-User`. Express verifies ownership before forwarding those identifiers. Local health probes use GET `/health` and `/health/ready`. Managed mode requires the service credential on every route. The Chroma collection is keyed by both UUIDs and retrieval also filters record metadata.
 
 A source file accepts `path`, `content`, optional `language`, and optional `commit_sha` (the backend file API uses `commitSha`). Supply the actual Git commit when ingesting files. Legacy and local source without a SHA is labeled `uncommitted`. Line numbers are one-based and inclusive. Unchanged snapshots skip embedding; changed snapshots reuse unchanged chunks and remove stale IDs. Changing the embedding provider or model rebuilds the collection on its next synchronization. Incomplete writes leave the index unavailable for reading until a retry completes. The current Compose deployment uses a single AI worker and PostgreSQL row locks to serialize index operations for a repository.
 
@@ -243,6 +277,12 @@ GitHub reads use public REST endpoints without credentials. Rate-limit responses
 
 ## Deployment and configuration
 
+The [Vercel project](docs/vercel.md) builds `frontend` with Node 24, `npm run build:vercel` and output directory `dist` on pushes to `main`. Leave `DEVMIND_BACKEND_ORIGIN` unset for browser-only mode. Configure it only after verifying a trusted HTTPS backend and matching OAuth callback. The Render and managed-service configurations below are deployment options, not currently running services.
+
+For Render, see the [three-service Blueprint and local rehearsal](docs/render.md). The Blueprint targets paid compute. It does not deploy a frontend or provision managed databases.
+
+For Neon, Upstash Redis, Chroma Cloud and Gemini, follow the [managed deployment guide](docs/cloud.md). Use [compose.cloud.yaml](compose.cloud.yaml) by itself with [the managed template](.env.production.example). The [development template](.env.development.example) keeps PostgreSQL, Redis and Chroma local. The production overlay below is for self-hosted data services only.
+
 For production use a dedicated host or project name, external HTTPS termination, a trusted GitHub OAuth app and a private environment file. Use Compose 2.24.4+ for the production port resets. Set the values below in `.env.production` and keep it out of version control. Provision independent credentials from your secret manager. Configure the proxy to forward the same origin including `/api` to the loopback frontend port and preserve streaming. The backend and AI ports stay internal. The production overlay disables demo authentication, selects Gemini, restarts services and selects runtime image stages without test packages.
 
 | Setting | Purpose |
@@ -287,7 +327,43 @@ Metadata expires after five minutes. Retrieval, answer and commit-summary result
 
 Use `GET /api/health/ready` for a PostgreSQL, Redis and AI readiness probe. FastAPI checks Chroma and provider configuration at `/health/ready`. Run `npm run test:jobs -w frontend` against a demo-enabled development stack for duplicate submission, cancellation and completion checks.
 
-### Automated checks
+## Test results
+
+Audit date **14 December 2026**. The table counts distinct checks once. The live GitHub import is opt-in and is excluded from routine CI.
+
+| Suite | Passed | Environment |
+| --- | ---: | --- |
+| Node backend unit | 14 | Connection policies, import limits, jobs, caching, parsing and health |
+| Backend integration | 9 | Real PostgreSQL and Redis, simulated GitHub OAuth and history |
+| Jest and Supertest | 3 | Session and repository API |
+| Vitest and React Testing Library | 3 | Browser components |
+| Python and FastAPI | 22 | Local Chroma, owner isolation and mocked provider contracts |
+| Frontend regression | 8 | Workspace, queue, graph, tools, history and chat |
+| Playwright connected workflow | 1 | Local containers, offline sample and mock AI |
+| Playwright public demo | 5 | Desktop, mobile, limits, navigation, themes, error handling and session recovery |
+| Playwright external import | 1 | Local stack with real GitHub public data, mock AI and a new login |
+
+Check [GitHub Actions](https://github.com/abhicode-05/DevMind/actions) for individual revisions. For the external test, use an isolated development stack with the mock provider and no existing `octocat/Hello-World` workspace. It imports the public repository, checks indexing, comparison, retrieval and history, then deletes its own import.
+
+```powershell
+$env:TEST_PUBLIC_GITHUB='1'
+npm run test:e2e -- e2e/github-public.spec.mjs
+```
+
+## Known limitations
+
+- The public demo stores mock results in session storage. Signing out clears the sample. Real repository import, server-side chat history, OAuth and Gemini are unavailable on this URL.
+- The connected stack was tested locally. Live GitHub OAuth, Gemini, Neon, Upstash, Chroma Cloud and Render were not verified end to end. Do not treat the sample as a production availability check.
+- GitHub rate limits and omitted patches can restrict imports and comparisons. Static analysis cannot resolve every dynamic reference. Review generated findings and tests before use.
+- Monaco is lazy-loaded but its editor bundle exceeds Vite's chunk warning threshold. The Python suite also reports a Starlette/AnyIO deprecation warning.
+
+## Future improvements
+
+1. Validate managed credentials and OAuth in a separate staging environment, then exercise backup restoration and worker recovery.
+2. Measure queue latency and indexing costs across repository sizes before increasing the current import limits.
+3. Reduce initial editor downloads and expand keyboard, screen reader and mobile browser coverage.
+
+## Automated checks
 
 The CI definition is in [ci.yml](.github/workflows/ci.yml). It installs from the lockfile, lints, builds, creates temporary credentials, starts all seven services and exercises the following suites. Run them on a dedicated seeded demo stack to keep test data and quotas separate. Set `CHAT_REQUESTS_PER_MINUTE=100` before starting that stack for repeated test runs.
 

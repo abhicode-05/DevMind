@@ -2,7 +2,19 @@
 // so a demo can never inherit real repository state or call a paid provider.
 const storageKey = 'devmind.showcase.v1'
 export const showcase = import.meta.env?.MODE === 'showcase'
-export const demoActive = typeof window !== 'undefined' && !!sessionStorage.getItem(storageKey)
+function restoreDemo() {
+  if (typeof window === 'undefined') return false
+  try {
+    const data = JSON.parse(sessionStorage.getItem(storageKey))
+    if (!data) return false
+    if (Array.isArray(data.repos) && data.repos.length && data.repos.every(r =>
+      r?.repo?.sample && Array.isArray(r.chats) && Array.isArray(r.reports)
+    ) && Number.isInteger(data.count)) return true
+  } catch { /* Recover from a partial or unavailable session. */ }
+  try { sessionStorage.removeItem(storageKey) } catch { /* Storage is restricted. */ }
+  return false
+}
+export const demoActive = restoreDemo()
 const math = 'src/math_ops.py'
 const main = 'src/index.py'
 const files = {
@@ -26,12 +38,21 @@ const workspace = id => ({
 })
 
 export function startDemo(section = '') {
-  save({repos:[workspace('number-lab')],count:0})
+  try {
+    save({repos:[workspace('number-lab')],count:0})
+  } catch {
+    window.alert('Allow session storage for this site to open the browser demo.')
+    return
+  }
   const suffix = ['chat','dependencies','compare'].includes(section) ? '/' + section : ''
   window.location.assign('/repos/demo/number-lab' + suffix)
 }
-export function exitDemo() {
+function clearDemo() {
   sessionStorage.removeItem(storageKey)
+  for (const id of ['number-lab','number-lab-copy']) sessionStorage.removeItem('devmind.chat.' + id)
+}
+export function exitDemo() {
+  clearDemo()
   window.location.replace('/')
 }
 
@@ -87,7 +108,7 @@ function report(tool, options) {
 
 export const demoApi = {
   async me() { return {user:{id:'local-demo',username:'Demo',displayName:'Demo visitor'},providers:{offline:true}} },
-  async logout() { sessionStorage.removeItem(storageKey) },
+  async logout() { clearDemo() },
   async repositories() { return read().repos.map(r=>r.repo) },
   async importRepository(value) {
     const data=read()

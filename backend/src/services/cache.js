@@ -11,6 +11,7 @@ export function cacheKey(repo, operation, input) {
     'AI_MIN_SCORE',
     'AI_CHUNK_BYTES',
     'AI_ENGINE_URL',
+    'AI_ENGINE_HOSTPORT',
   ]
   const model = digest(
     JSON.stringify(settings.map((name) => process.env[name])),

@@ -19,7 +19,10 @@ Omit unsupported claims. Return an empty array of claims when evidence is insuff
 
 
 def setting(name: str, default: int, low: int, high: int) -> int:
-    value = int(os.getenv(name, str(default)))
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError:
+        raise ValueError(f"Invalid {name}") from None
     if not low <= value <= high:
         raise ValueError(f"{name} must be between {low} and {high}")
     return value
@@ -80,8 +83,15 @@ class Gemini:
         return request("POST", url, headers={"x-goog-api-key": key}, json=body)
 
     def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
-        requests = [{"model": "models/"+self.embedding, "content": {"parts": [{"text": text}]},
-                     "taskType": "RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"} for text in texts]
+        requests = []
+        for text in texts:
+            item = {"model": "models/"+self.embedding}
+            if self.embedding == "gemini-embedding-2":
+                text = ("task: code retrieval | query: " if query else "title: code | text: ") + text
+            else:
+                item["taskType"] = "RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"
+            item["content"] = {"parts": [{"text": text}]}
+            requests.append(item)
         data = self.call(self.embedding, "batchEmbedContents", {"requests": requests})
         return [v["values"] for v in data["embeddings"]]
 

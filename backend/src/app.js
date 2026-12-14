@@ -1,4 +1,5 @@
 import express from 'express'
+import { deadline } from './config/connections.js'
 import helmet from 'helmet'
 import { store } from './services/sessions.js'
 import { rateLimit } from './middleware/limits.js'
@@ -19,6 +20,7 @@ export function createApp(
   } = {},
 ) {
   const app = express()
+  if (process.env.RENDER === 'true') app.set('trust proxy', 1)
   app.disable('x-powered-by')
   app.use(helmet({ strictTransportSecurity: auth.secure }))
   app.set('json replacer', (_key, value) =>
@@ -48,11 +50,17 @@ export function createApp(
   app.get('/api/health', (_req, res) =>
     res.json({ service: 'backend', status: 'ok' }),
   )
+  function probeAi(path, timeout) {
+    const token = process.env.AI_SERVICE_TOKEN
+    return fetch(new URL(path, aiEngineUrl), {
+      headers: token ? { Authorization: 'Bearer ' + token } : {},
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeout),
+    })
+  }
   app.get('/api/health/ai', async (_req, res) => {
     try {
-      const response = await fetch(new URL('/health', aiEngineUrl), {
-        signal: AbortSignal.timeout(3000),
-      })
+      const response = await probeAi('/health', 3000)
       if (response.ok && (await response.json()).status === 'ok') {
         return res.json({ service: 'ai-engine', status: 'ok' })
       }
@@ -78,14 +86,11 @@ export function createApp(
   app.use(express.json({ limit: '1mb' }))
   app.get('/api/health/ready', async (_req, res) => {
     try {
-      const [, , ai] = await Promise.all([
+      const [, , ai] = await deadline(Promise.all([
         getDatabase().$queryRaw`SELECT 1`,
         store().then((redis) => redis.ping()),
-        fetch(new URL('/health/ready', aiEngineUrl), {
-          signal: AbortSignal.timeout(4000),
-          redirect: 'error',
-        }),
-      ])
+        probeAi('/health/ready', 4000),
+      ]))
       if (!ai.ok) throw new Error()
       res.json({ service: 'backend', status: 'ready' })
     } catch {

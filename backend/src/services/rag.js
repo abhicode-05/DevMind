@@ -1,5 +1,6 @@
 import { HttpError } from '../middleware/http.js'
 import { cached } from './cache.js'
+import { aiOrigin } from '../config/connections.js'
 
 const timeout = Number(process.env.AI_REQUEST_TIMEOUT_MS || 90000)
 
@@ -8,8 +9,7 @@ export async function callAi(userId, repositoryId, action, body, signal) {
   if (!key) throw new HttpError(503, 'The AI service is not configured.')
   const url = new URL(
     '/v1/repositories/' + repositoryId + '/' + action,
-    process.env.AI_ENGINE_URL ||
-      'http://127.0.0.1:' + (process.env.AI_PORT || 8000),
+    aiOrigin(),
   )
   let response
   try {

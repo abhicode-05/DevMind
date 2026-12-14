@@ -1,5 +1,26 @@
 import { expect, test } from '@playwright/test'
 
+test.beforeEach(async ({page})=>{
+  const diagnostics=[]
+  page.on('console', msg=>{
+    if(msg.type()==='error' && !(!process.env.SHOWCASE_ONLY && msg.text().includes('401') &&
+      msg.location().url.endsWith('/api/auth/me'))) diagnostics.push('console: '+msg.text().slice(0,150))
+  })
+  page.on('response',res=>{
+    if(res.status()>=400 && !(res.url().endsWith('/api/auth/me') && res.status()===401 && !process.env.SHOWCASE_ONLY))
+      diagnostics.push(res.status()+' '+new URL(res.url()).pathname)
+  })
+  page.on('requestfailed',req=>{
+    if(req.failure()?.errorText!=='net::ERR_ABORTED') diagnostics.push('network: '+new URL(req.url()).pathname)
+  })
+  page.on('pageerror',error=>diagnostics.push(error.name))
+  page.audit=diagnostics
+})
+
+test.afterEach(async ({page})=>{
+  expect(page.audit).toEqual([])
+})
+
 for (const width of [1440,390]) {
   test('public sample workflow at ' + width + 'px', async ({page}) => {
     await page.setViewportSize({width,height:width===390?844:980})
@@ -28,10 +49,14 @@ for (const width of [1440,390]) {
     await page.locator('.citation').click()
     await expect(page.locator('.monaco-editor .view-lines')).toContainText('def add')
     await fit()
-    for(const [label,expected] of [['Documentation generator','Number Lab'],['Bug detection','concatenate'],['Unit test generator','add(3, 2) == 5']]){
+    for(const [label,expected] of [['Documentation generator','Number Lab'],['Bug detection','concatenate'],['Complexity analyzer','O(1)'],['Code explanation','concatenates'],['Unit test generator','add(3, 2) == 5']]){
       await link(label).click()
       await button('Generate report').click()
       await expect(page.locator('.report-body')).toContainText(expected)
+      if(label==='Complexity analyzer') {
+        await expect(page.locator('.report-body')).toContainText('Time')
+        await expect(page.locator('.report-body')).toContainText('Space')
+      }
       await fit()
     }
     await link('Dependencies').click()
@@ -78,4 +103,53 @@ test('demo limits survive refresh and sign out clears the sample session',async 
   await page.goto('/dashboard')
   await expect(page).toHaveURL(/\/login$/)
   if(process.env.SHOWCASE_ONLY) expect(calls).toEqual([])
+})
+
+test('fresh visitor, themes, navigation, history and error recovery',async ({page})=>{
+  const link=name=>page.getByRole('link',{name,exact:true})
+  const button=name=>page.getByRole('button',{name,exact:true})
+  await page.goto('/repos/demo/number-lab/source')
+  await expect(page).toHaveURL(/\/login$/)
+  await link('Overview').click()
+  await expect(link('View on GitHub')).toHaveAttribute('href','https://github.com/abhicode-05/DevMind')
+  await button('Switch to light theme').click()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme','light')
+  await button('Switch to dark theme').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+  await page.goto('/missing-demo-page')
+  await expect(page.getByText('Page not found')).toBeVisible()
+  await link('Back to dashboard').click()
+  await expect(page).toHaveURL(/\/login$/)
+  await button('Explore live demo').click()
+  await link('Complexity analyzer').click()
+  await page.getByLabel('Source file').selectOption('README.md')
+  await button('Generate report').click()
+  await expect(page.locator('.tool-controls').getByRole('alert')).toContainText('Python modules')
+  await page.getByLabel('Source file').selectOption('src/math_ops.py')
+  await button('Generate report').click()
+  await expect(page.locator('.report-body')).toContainText('O(1)')
+  await link('Analysis').click()
+  await expect(page.getByRole('heading',{name:'Code analysis'})).toBeVisible()
+  await link('Documentation generator').click()
+  await button('Generate report').click()
+  await expect(page.getByText('Report saved.')).toBeVisible()
+  await page.locator('.tabs').getByRole('link',{name:'Documentation',exact:true}).click()
+  await expect(page.getByText(/Number Lab/).first()).toBeVisible()
+  await link('Read source').click()
+  await expect(page.locator('.monaco-editor').first()).toBeVisible()
+  await link('Repositories').click()
+  await page.getByLabel('Search repositories').fill('absent')
+  await button('Clear search').click()
+  await expect(page.locator('.repo-card')).toHaveCount(1)
+  await link('Settings').click()
+  await expect(button('Sign out')).toBeVisible()
+})
+
+test('a damaged browser demo session returns to the public landing page', async ({page})=>{
+  await page.goto('/')
+  await page.evaluate(()=>sessionStorage.setItem('devmind.showcase.v1', '{'))
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Explore live demo'})).toBeVisible()
+  expect(await page.evaluate(()=>sessionStorage.getItem('devmind.showcase.v1'))).toBeNull()
 })

@@ -16,3 +16,6 @@ CMD ["sh", "-c", "npm run db:migrate -w backend && exec node backend/src/server.
 FROM runtime AS development
 COPY backend/integration backend/integration
 COPY backend/test backend/test
+
+# Render builds the last stage. Keep test fixtures out of the deployment.
+FROM runtime AS production

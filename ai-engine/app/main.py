@@ -1,26 +1,76 @@
 import hmac
+import json
 import os
+import time
+from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Send
+from starlette.types import Scope as HttpScope
 
 from .chat import ChatQuery, stream
+from .cloud import Chroma, validate
 from .commit_summary import Changes, summarize
 from .developer_tools import generate_report
 from .rag import Index
 from .source import Query, Snapshot
 from .tool_models import Tool, ToolRequest
 
-app = FastAPI(title="DevMind AI Engine", version="0.2.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    validate()
+    yield
+
+
+def service_authorized(authorization: str) -> bool:
+    secret = os.getenv("AI_SERVICE_TOKEN", "")
+    return bool(secret) and hmac.compare_digest(authorization.encode(), ("Bearer " + secret).encode())
+
+
+class InternalRequests:
+    """Authenticate before reading a body. Never log URLs, headers or source."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: HttpScope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or os.getenv("DEPLOYMENT") != "managed":
+            await self.app(scope, receive, send)
+            return
+        start = time.monotonic()
+        status = 500
+
+        async def observe(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        try:
+            if not service_authorized(Headers(scope=scope).get("authorization", "")):
+                await Response(status_code=401)(scope, receive, observe)
+                return
+            await self.app(scope, receive, observe)
+        finally:
+            print(json.dumps({"event": "ai_request", "status": status,
+                              "route": getattr(scope.get("route"), "path", "unmatched"),
+                              "duration_ms": round((time.monotonic() - start) * 1000)}), flush=True)
+
+
+app = FastAPI(title="DevMind AI Engine", version="1.0.0", lifespan=lifespan,
+              openapi_url=None if os.getenv("DEPLOYMENT") == "managed" else "/openapi.json")
+app.add_middleware(InternalRequests)
 
 
 def authorized_index(repository_id: UUID, x_devmind_user: Annotated[UUID, Header()],
                      authorization: Annotated[str, Header()] = "") -> Index:
-    secret = os.getenv("AI_SERVICE_TOKEN", "")
-    if not secret or not hmac.compare_digest(authorization.encode(), ("Bearer " + secret).encode()):
+    if not service_authorized(authorization):
         raise HTTPException(401, "Service authentication required")
     return Index(str(x_devmind_user), str(repository_id))
 
@@ -46,13 +96,9 @@ def health() -> dict[str, str]:
 
 @app.get("/health/ready")
 def readiness(response: Response) -> dict[str, str]:
-    url = os.getenv("CHROMA_URL", "http://localhost:8001").rstrip("/")
     try:
-        httpx.get(url + "/api/v2/heartbeat", timeout=2).raise_for_status()
-        if os.getenv("AI_PROVIDER", "mock") not in ("mock", "gemini") or (
-            os.getenv("AI_PROVIDER") == "gemini" and not os.getenv("GEMINI_API_KEY")
-        ):
-            raise ValueError("Invalid provider configuration")
+        validate()
+        Chroma().check()
         return {"service": "ai-engine", "status": "ready"}
     except (httpx.HTTPError, ValueError):
         response.status_code = 503

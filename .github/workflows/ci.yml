@@ -47,6 +47,10 @@ jobs:
         run: docker compose exec -T backend npm run test:integration -w backend
       - name: Test authenticated REST endpoints
         run: npm run test:api
+      - name: Check SQL, queue and vector probes against local services
+        run: |
+          docker compose exec -T backend node backend/scripts/probe.js
+          docker compose exec -T ai-engine python -m app.probe
       - name: Verify Chrome installation
         run: google-chrome --version
       - run: npm run test:regression
@@ -66,6 +70,10 @@ jobs:
           export GEMINI_API_KEY=$(openssl rand -hex 32)
           export APP_ORIGIN=https://ci.invalid
           docker compose -f compose.yaml -f compose.production.yaml config --quiet
+          for name in DATABASE_URL DIRECT_URL REDIS_URL CHROMA_TENANT CHROMA_DATABASE CHROMA_API_KEY; do
+            export "$name=$(openssl rand -hex 16)"
+          done
+          docker compose --env-file .env.production.example -f compose.cloud.yaml config --quiet
           docker compose -f compose.yaml -f compose.production.yaml build
       - if: always()
         run: docker compose down --volumes
